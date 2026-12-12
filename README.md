@@ -5,13 +5,13 @@ Sign up, upload PDFs, ask questions in plain language. Every answer cites the pa
 
 ## Run it
 
-**Option A: everything local (Docker).** Uses the `mongodb-atlas-local` image, which supports `$vectorSearch` and `$search`.
+**Docker, with a local database.** Uses the `mongodb-atlas-local` image, which supports `$vectorSearch` and `$search`.
 ```bash
 cp .env.example .env            # free: set GEMINI_API_KEY + JWT_SECRET. Paid: Claude + OpenAI (see the file)
 docker compose up --build       # then open http://localhost:3000
 ```
 
-**Option B: cloud Atlas.** Create a free M0 cluster, allow your IP, and paste its connection string into `MONGODB_URI` in `.env`
+**Docker, with cloud Atlas.** Create a free M0 cluster, allow your IP, and paste its connection string into `MONGODB_URI` in `.env`
 (search indexes are created automatically on first start and take a minute to build), then:
 ```bash
 docker compose up --build api web
@@ -28,15 +28,19 @@ Demo files are in `samples/`: `policy-v1.pdf` then `policy-v2.pdf` (versioning a
 npm run setup
 ```
 
-**2. Create `.env`** in the project root (`cp .env.example .env`) and set:
+**2. Create `.env`** in the project root (`cp .env.example .env`) and set the values below. `MONGODB_URI` is required without Docker; use `SEARCH_MODE=atlas` for database option A and `SEARCH_MODE=local` for option B (see step 3). Keep comments on their own lines, not after a value.
 ```dotenv
 LLM_PROVIDER=gemini
 EMBEDDINGS_PROVIDER=gemini
 GEMINI_API_KEY=your-key
+# Google retires model names; change this if you get a 404
+GEMINI_MODEL=gemini-3.5-flash-lite
+# local only: shows the forgot-password link on screen
+DEV_SHOW_RESET_LINK=true
 JWT_SECRET=any-random-string-of-16-or-more-characters
-MONGODB_URI=...        # REQUIRED without Docker, see A or B
+MONGODB_URI=...
 MONGODB_DB=viralens
-SEARCH_MODE=...        # atlas for A, local for B
+SEARCH_MODE=...
 WEB_ORIGIN=http://localhost:3000
 ```
 
@@ -82,7 +86,8 @@ npm run dev:web     # then open http://localhost:3000 (use localhost, not 127.0.
 
 **5. Try it:** sign up, upload `samples/policy-v1.pdf`, wait for **Ready**, ask "How many days notice before resigning?", then upload `policy-v2.pdf` with **Upload new version** and ask again.
 
-**Tests** (`npm test`) need option B running (a replica set on `localhost:27017`). They use a fake embedder and `SEARCH_MODE=local`, so no keys are needed.
+**Tests** (`npm test`) need database option B running (a replica set on `localhost:27017`; transactions require one). They use a fake embedder and `SEARCH_MODE=local`, so no keys are needed.
+**Eval:** `npm --prefix apps/api run eval` against a running stack with real keys.
 
 **Troubleshooting**
 - `Invalid environment: MONGODB_URI`: it is empty. It must be set when you run without Docker.
@@ -90,8 +95,7 @@ npm run dev:web     # then open http://localhost:3000 (use localhost, not 127.0.
 - `Authentication failed`: wrong Atlas user or password, or special characters not URL-encoded.
 - `Cross-origin request blocked`: you opened `127.0.0.1`. Use `localhost`.
 - `free Gemini quota is used up`: wait a minute and retry.
-Tests: `npm test`. They need a MongoDB **replica set** on `localhost:27017` (transactions require one; the Atlas-local container is one) and run with
-`SEARCH_MODE=local` and a fake embedder, so no API keys are needed. Eval: `npm --prefix apps/api run eval` against a running stack with real keys.
+- `no longer available to new users` (404 from Gemini): set `GEMINI_MODEL` in `.env` to a current model name and restart the API.
 
 ## What the app does
 Pages: landing, sign up, sign in, documents (upload, status, new version, download, delete), ask (chats, document scope picker, citations,
@@ -102,7 +106,7 @@ source viewer), settings (sign out, data handling, delete account).
 ```
 Browser -> Next.js (same-origin /api proxy) -> Express -> MongoDB Atlas
                                                   |-> worker: parse -> chunk -> embed -> activate version
-                                                  |-> embeddings API, Claude API
+                                                  |-> embeddings API, LLM API (Gemini or Claude)
 ```
 
 **Ingest.** Uploads are validated (magic bytes, size, page cap) and stored under a random name. A MongoDB-backed queue (atomic `findOneAndUpdate` claim)
@@ -117,7 +121,7 @@ The old version keeps answering until that moment. Identical content is a no-op.
 **Ask.** The question is embedded; Atlas Vector Search and Atlas Search (keyword) both run, pre-filtered by `userId` and `active`, and are merged with
 reciprocal rank fusion. Search returns ids only: every candidate is **re-read from the collection** with `userId` and `active:true`, because search indexes
 are eventually consistent and could otherwise return a chunk that was just deleted. A relevance gate abstains before calling the model when evidence is weak.
-Otherwise Claude gets numbered, delimited excerpts and must return JSON with an answer, markers and a verbatim quote per marker. The server verifies every quote is
+Otherwise the model gets numbered, delimited excerpts and must return JSON with an answer, markers and a verbatim quote per marker. The server verifies every quote is
 a substring of the cited chunk. Unmatched citations are stripped; an answer left with no verified citation becomes "not found".
 
 **Privacy.** MongoDB has no row-level security, so isolation lives in one place: every read and write on user data goes through a `Scope` that stamps and filters
@@ -140,6 +144,12 @@ Account deletion removes everything.
 | Heuristic table detection | Works offline, fast, testable | See risks |
 | Local disk for files, Mongo job queue | One-command run, no Redis or S3 to explain | Swap behind `storage.ts` for production |
 | `SEARCH_MODE=local` (brute-force cosine) | Lets tests and small setups run on plain MongoDB | Does not scale; Atlas mode is the default |
+
+## The decision I'd defend hardest
+Correctness is enforced by code, not by trusting the model. Users said a wrong answer is worse than no answer, so two checks sit outside the model:
+a relevance gate abstains before the model is even called when the evidence is weak, and every claim must carry a verbatim quote that the server verifies is
+really in the cited passage. Unmatched citations are stripped, and an answer with no verified source becomes "not found". The cost is that some true answers are
+refused when the wording is paraphrased. I chose that on purpose: I would rather lose recall than show a confident wrong answer.
 
 ## Accounts
 Sign up collects full name, username (unique), phone and email. Sign in works with email or username. Passwords have a show/hide toggle.
@@ -167,6 +177,7 @@ timeouts only), per-user encryption keys.
 
 ## Free and paid model setups
 Default in `.env.example` is **Gemini** (free tier, one key) for both embeddings and answers. Claude + OpenAI embeddings is the paid alternative
-(`LLM_PROVIDER=anthropic`, `EMBEDDINGS_PROVIDER=openai`). Embedding models score similarity on different scales, so the abstain threshold `MIN_SIMILARITY` is
-per-provider (0.55 for Gemini, 0.28 for OpenAI). Treat both as starting points and tune them with `npm --prefix apps/api run eval`.
+(`LLM_PROVIDER=anthropic`, `EMBEDDINGS_PROVIDER=openai`). Embedding models score similarity on different scales, so the abstain threshold `MIN_SIMILARITY` (default 0.28) should be
+tuned for your provider: set it in `.env` and check the effect with `npm --prefix apps/api run eval`. Gemini scores unrelated text higher than OpenAI does,
+so a higher value (for example 0.5) may suit it better. The quote check still protects you if the gate is too loose.
 Free tiers have rate limits; the embedder and the answer call retry with backoff on 429.
