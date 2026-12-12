@@ -1,0 +1,23 @@
+services:
+  # Local Atlas-compatible MongoDB (supports $vectorSearch and $search). Skip it if you use cloud Atlas:
+  #   docker compose up --build api web
+  db:
+    image: mongodb/mongodb-atlas-local:8
+    ports: ["27017:27017"]
+    volumes: [mongo-data:/data/db]
+  api:
+    build: ./apps/api
+    env_file: .env
+    environment:
+      MONGODB_URI: ${MONGODB_URI:-mongodb://db:27017/?directConnection=true}
+      UPLOAD_DIR: /data/uploads
+    volumes: [uploads:/data/uploads]
+  web:
+    build:
+      context: ./apps/web
+      args: { API_URL: "http://api:4000" }
+    ports: ["3000:3000"]
+    depends_on: [api]
+volumes:
+  mongo-data:
+  uploads:

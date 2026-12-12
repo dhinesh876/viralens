@@ -1,0 +1,12 @@
+{
+  "name": "viralens",
+  "private": true,
+  "scripts": {
+    "setup": "npm --prefix apps/api install && npm --prefix apps/web install",
+    "dev:db": "docker compose up db -d",
+    "dev:api": "npm --prefix apps/api run dev",
+    "dev:web": "npm --prefix apps/web run dev",
+    "test": "npm --prefix apps/api test",
+    "up": "docker compose up --build"
+  }
+}
