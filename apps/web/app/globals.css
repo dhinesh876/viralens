@@ -1,0 +1,26 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html { background: #F3F5F8; color: #0E1628; -webkit-font-smoothing: antialiased; }
+body { font-family: "Instrument Sans", ui-sans-serif, system-ui, sans-serif; min-height: 100vh; }
+::selection { background: #FFE45C; color: #0E1628; }
+:focus-visible { outline: 2px solid #2447F5; outline-offset: 2px; border-radius: 6px; }
+
+@layer components {
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50; }
+  .btn-primary { @apply btn bg-cobalt text-white hover:bg-cobalt-dark; }
+  .btn-ink { @apply btn bg-ink text-white hover:bg-[#1d2a47]; }
+  .btn-ghost { @apply btn border border-line bg-white text-ink hover:bg-paper; }
+  .btn-danger { @apply btn bg-bad text-white hover:bg-[#a22a19]; }
+  .btn-sm { @apply px-3 py-1.5 text-[13px]; }
+  .input { @apply w-full rounded-lg border border-line bg-white px-3.5 py-2.5 text-[15px] text-ink placeholder:text-mute/70 focus:border-cobalt focus:outline-none focus:ring-2 focus:ring-cobalt/20; }
+  .card { @apply rounded-2xl border border-line bg-white; }
+  .answer-text { font-family: Newsreader, Georgia, serif; font-size: 18px; line-height: 1.65; }
+}
+
+@keyframes pulse-dot { 0%, 80%, 100% { opacity: .25 } 40% { opacity: 1 } }
+.dot { animation: pulse-dot 1.2s infinite; }
+.dot:nth-child(2) { animation-delay: .15s; }
+.dot:nth-child(3) { animation-delay: .3s; }
+@media (prefers-reduced-motion: reduce) { .dot, .animate-spin { animation: none !important; } }
